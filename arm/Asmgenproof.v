@@ -133,8 +133,8 @@ Remark loadimm_label:
   forall r n k, tail_nolabel k (loadimm r n k).
 Proof.
   intros. unfold loadimm.
-  set (l1 := length (decompose_int n)).
-  set (l2 := length (decompose_int (Int.not n))).
+  set (l1 := length (decompose_int false n)).
+  set (l2 := length (decompose_int false (Int.not n))).
   destruct (Nat.leb l1 1%nat). TailNoLabel.
   destruct (Nat.leb l2 1%nat). TailNoLabel.
   destruct Archi.thumb2_support. unfold loadimm_word.
@@ -148,7 +148,7 @@ Remark addimm_label:
 Proof.
   intros; unfold addimm.
   destruct (Int.ltu (Int.repr (-256)) n). TailNoLabel.
-  destruct (Nat.leb (length (decompose_int n)) (length (decompose_int (Int.neg n))));
+  destruct (Nat.leb (length (decompose_int true n)) (length (decompose_int true (Int.neg n))));
   auto with labels.
 Qed.
 Hint Resolve addimm_label: labels.
@@ -157,7 +157,7 @@ Remark andimm_label:
   forall r1 r2 n k, tail_nolabel k (andimm r1 r2 n k).
 Proof.
   intros; unfold andimm.
-  destruct (is_immed_arith n); TailNoLabel.
+  destruct (is_immed_arith false n); TailNoLabel.
 Qed.
 Hint Resolve andimm_label: labels.
 
@@ -221,10 +221,10 @@ Remark transl_cond_label:
   forall cond args k c, transl_cond cond args k = OK c -> tail_nolabel k c.
 Proof.
   unfold transl_cond; intros; destruct cond; TailNoLabel.
-  destruct (is_immed_arith i). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
-  destruct (is_immed_arith (Int.neg i)). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
-  destruct (is_immed_arith i). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
-  destruct (is_immed_arith (Int.neg i)). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
+  destruct (is_immed_arith false i). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
+  destruct (is_immed_arith false (Int.neg i)). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
+  destruct (is_immed_arith false i). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
+  destruct (is_immed_arith false (Int.neg i)). TailNoLabel. eapply tail_nolabel_trans; TailNoLabel.
 Qed.
 
 Remark transl_op_label:

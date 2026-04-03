@@ -210,8 +210,8 @@ Lemma decompose_int_general:
   (forall n, g Int.zero n = n) ->
   (forall N n p x, List.fold_left g (decompose_int_arm N n p) x = g x n) ->
   (forall N n p x, List.fold_left g (decompose_int_thumb N n p) x = g x n) ->
-  forall n v,
-  List.fold_left f (decompose_int n) v = f v n.
+  forall is_addsub n v,
+  List.fold_left f (decompose_int is_addsub n) v = f v n.
 Proof.
   intros f g DISTR ASSOC ZERO DECOMP1 DECOMP2.
   assert (A: forall l x y, g x (fold_left g l y) = fold_left g l (g x y)).
@@ -221,7 +221,7 @@ Proof.
     auto.
     rewrite IHl. rewrite DISTR. decEq. decEq. auto.
   intros. unfold decompose_int, decompose_int_base.
-  destruct (thumb tt); [destruct (is_immed_arith_thumb_special n)|].
+  destruct (thumb tt); [destruct (is_immed_arith_thumb_special is_addsub n)|].
 - reflexivity.
 - destruct (decompose_int_thumb 24%nat n Int.zero) eqn:DB.
   + simpl. exploit decompose_int_thumb_nil; eauto. congruence.
@@ -237,7 +237,7 @@ Qed.
 
 Lemma decompose_int_or:
   forall n v,
-  List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int n) v = Val.or v (Vint n).
+  List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int false n) v = Val.or v (Vint n).
 Proof.
   intros. apply decompose_int_general with (f := fun v n => Val.or v (Vint n)) (g := Int.or).
   intros. rewrite Val.or_assoc. auto.
@@ -248,7 +248,7 @@ Qed.
 
 Lemma decompose_int_bic:
   forall n v,
-  List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int n) v = Val.and v (Vint (Int.not n)).
+  List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int false n) v = Val.and v (Vint (Int.not n)).
 Proof.
   intros. apply decompose_int_general with (f := fun v n => Val.and v (Vint (Int.not n))) (g := Int.or).
   intros. rewrite Val.and_assoc. simpl. decEq. decEq. rewrite Int.not_or_and_not. auto.
@@ -259,7 +259,7 @@ Qed.
 
 Lemma decompose_int_xor:
   forall n v,
-  List.fold_left (fun v i => Val.xor v (Vint i)) (decompose_int n) v = Val.xor v (Vint n).
+  List.fold_left (fun v i => Val.xor v (Vint i)) (decompose_int false n) v = Val.xor v (Vint n).
 Proof.
   intros. apply decompose_int_general with (f := fun v n => Val.xor v (Vint n)) (g := Int.xor).
   intros. rewrite Val.xor_assoc. auto.
@@ -269,8 +269,8 @@ Proof.
 Qed.
 
 Lemma decompose_int_add:
-  forall n v,
-  List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int n) v = Val.add v (Vint n).
+  forall is_addsub n v,
+    List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int is_addsub n) v = Val.add v (Vint n).
 Proof.
   intros. apply decompose_int_general with (f := fun v n => Val.add v (Vint n)) (g := Int.add).
   intros. rewrite Val.add_assoc. auto.
@@ -281,7 +281,7 @@ Qed.
 
 Lemma decompose_int_sub:
   forall n v,
-  List.fold_left (fun v i => Val.sub v (Vint i)) (decompose_int n) v = Val.sub v (Vint n).
+  List.fold_left (fun v i => Val.sub v (Vint i)) (decompose_int true n) v = Val.sub v (Vint n).
 Proof.
   intros. apply decompose_int_general with (f := fun v n => Val.sub v (Vint n)) (g := Int.add).
   intros. repeat rewrite Val.sub_add_opp. rewrite Val.add_assoc. decEq. simpl. decEq.
@@ -292,7 +292,7 @@ Proof.
 Qed.
 
 Lemma iterate_op_correct:
-  forall op1 op2 (f: val -> int -> val) (rs: regset) (r: ireg) m v0 n k,
+  forall op1 op2 (f: val -> int -> val) (rs: regset) (r: ireg) m v0 is_addsub n k,
   (forall (rs:regset) n,
     exec_instr ge fn (op2 (SOimm n)) rs m =
     Next (nextinstr_nf (rs#r <- (f (rs#r) n))) m) ->
@@ -300,14 +300,14 @@ Lemma iterate_op_correct:
     exec_instr ge fn (op1 (SOimm n)) rs m =
     Next (nextinstr_nf (rs#r <- (f v0 n))) m) ->
   exists rs',
-     exec_straight ge fn (iterate_op op1 op2 (decompose_int n) k) rs m  k rs' m
-  /\ rs'#r = List.fold_left f (decompose_int n) v0
+     exec_straight ge fn (iterate_op op1 op2 (decompose_int is_addsub n) k) rs m  k rs' m
+  /\ rs'#r = List.fold_left f (decompose_int is_addsub n) v0
   /\ forall r': preg, r' <> r -> if_preg r' = true -> rs'#r' = rs#r'.
 Proof.
   intros until k; intros SEM2 SEM1.
   unfold iterate_op.
-  destruct (decompose_int n) as [ | i tl] eqn:DI.
-  unfold decompose_int in DI. destruct (decompose_int_base n); congruence.
+  destruct (decompose_int is_addsub n) as [ | i tl] eqn:DI.
+  unfold decompose_int in DI. destruct (decompose_int_base is_addsub n); congruence.
   revert k. pattern tl. apply List.rev_ind.
   (* base case *)
   intros; simpl. econstructor.
@@ -334,8 +334,8 @@ Lemma loadimm_correct:
   /\ forall r': preg, r' <> r -> if_preg r' = true -> rs'#r' = rs#r'.
 Proof.
   intros. unfold loadimm.
-  set (l1 := length (decompose_int n)).
-  set (l2 := length (decompose_int (Int.not n))).
+  set (l1 := length (decompose_int false n)).
+  set (l2 := length (decompose_int false (Int.not n))).
   destruct (Nat.leb l1 1%nat).
 { (* single mov *)
   econstructor; split. apply exec_straight_one. simpl; reflexivity. auto.
@@ -364,14 +364,14 @@ Proof.
 }
   destruct (Nat.leb l1 l2).
 { (* mov - orr* *)
-  replace (Vint n) with (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int n) Vzero).
+  replace (Vint n) with (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int false n) Vzero).
   apply iterate_op_correct.
   auto.
   intros; simpl. rewrite Int.or_commut; rewrite Int.or_zero; auto.
   rewrite decompose_int_or. simpl. rewrite Int.or_commut; rewrite Int.or_zero; auto.
 }
 { (* mvn - bic* *)
-  replace (Vint n) with (List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int (Int.not n)) (Vint Int.mone)).
+  replace (Vint n) with (List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int false (Int.not n)) (Vint Int.mone)).
   apply iterate_op_correct.
   auto.
   intros. simpl. rewrite Int.and_commut; rewrite Int.and_mone; auto.
@@ -393,17 +393,17 @@ Proof.
   (* sub *)
   econstructor; split. apply exec_straight_one; simpl; auto.
   split; intros; Simpl. apply Val.sub_opp_add.
-  destruct (Nat.leb (length (decompose_int n)) (length (decompose_int (Int.neg n)))).
+  destruct (Nat.leb (length (decompose_int true n)) (length (decompose_int true (Int.neg n)))).
   (* add - add* *)
   replace (Val.add (rs r2) (Vint n))
-     with (List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int n) (rs r2)).
+     with (List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int true n) (rs r2)).
   apply iterate_op_correct.
   auto.
   auto.
   apply decompose_int_add.
   (* sub - sub* *)
   replace (Val.add (rs r2) (Vint n))
-     with (List.fold_left (fun v i => Val.sub v (Vint i)) (decompose_int (Int.neg n)) (rs r2)).
+     with (List.fold_left (fun v i => Val.sub v (Vint i)) (decompose_int true (Int.neg n)) (rs r2)).
   apply iterate_op_correct.
   auto.
   auto.
@@ -419,13 +419,13 @@ Lemma andimm_correct:
   /\ rs'#r1 = Val.and rs#r2 (Vint n)
   /\ forall r': preg, r' <> r1 -> if_preg r' = true -> rs'#r' = rs#r'.
 Proof.
-  intros. unfold andimm. destruct (is_immed_arith n).
+  intros. unfold andimm. destruct (is_immed_arith false n).
   (* andi *)
   exists (nextinstr_nf (rs#r1 <- (Val.and rs#r2 (Vint n)))).
   split. apply exec_straight_one; auto. split; intros; Simpl.
   (* bic - bic* *)
   replace (Val.and (rs r2) (Vint n))
-     with (List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int (Int.not n)) (rs r2)).
+     with (List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int false (Int.not n)) (rs r2)).
   apply iterate_op_correct.
   auto. auto.
   rewrite decompose_int_bic. rewrite Int.not_involutive. auto.
@@ -443,7 +443,7 @@ Proof.
   intros. unfold rsubimm.
   (* rsb - add* *)
   replace (Val.sub (Vint n) (rs r2))
-     with (List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int n) (Val.neg (rs r2))).
+     with (List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int false n) (Val.neg (rs r2))).
   apply iterate_op_correct.
   auto.
   intros. simpl. destruct (rs r2); auto. simpl. rewrite Int.sub_add_opp.
@@ -464,7 +464,7 @@ Proof.
   intros. unfold orimm.
   (* ori - ori* *)
   replace (Val.or (rs r2) (Vint n))
-     with (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int n) (rs r2)).
+     with (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int false n) (rs r2)).
   apply iterate_op_correct.
   auto.
   auto.
@@ -483,7 +483,7 @@ Proof.
   intros. unfold xorimm.
   (* xori - xori* *)
   replace (Val.xor (rs r2) (Vint n))
-     with (List.fold_left (fun v i => Val.xor v (Vint i)) (decompose_int n) (rs r2)).
+     with (List.fold_left (fun v i => Val.xor v (Vint i)) (decompose_int false n) (rs r2)).
   apply iterate_op_correct.
   auto.
   auto.
@@ -1064,13 +1064,13 @@ Proof.
   split; apply cond_for_unsigned_cmp_correct; auto. rewrite Val.negate_cmpu_bool, CMP; auto.
   apply compare_int_inv.
 - (* Ccompimm *)
-  destruct (is_immed_arith i).
+  destruct (is_immed_arith false i).
   econstructor.
   split. apply exec_straight_one. simpl. eauto. auto.
   split. destruct (Val.cmp_bool c0 (rs x) (Vint i)) eqn:CMP; auto.
   split; apply cond_for_signed_cmp_correct; auto. rewrite Val.negate_cmp_bool, CMP; auto.
   apply compare_int_inv.
-  destruct (is_immed_arith (Int.neg i)).
+  destruct (is_immed_arith false (Int.neg i)).
   econstructor.
   split. apply exec_straight_one. simpl. eauto. auto.
   split. destruct (Val.cmp_bool c0 (rs x) (Vint i)) eqn:CMP; auto.
@@ -1086,13 +1086,13 @@ Proof.
   split; apply cond_for_signed_cmp_correct; auto. rewrite Val.negate_cmp_bool, CMP; auto.
   intros. rewrite compare_int_inv by auto. auto with asmgen.
 - (* Ccompuimm *)
-  destruct (is_immed_arith i).
+  destruct (is_immed_arith false i).
   econstructor.
   split. apply exec_straight_one. simpl. eauto. auto.
   split. destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs x) (Vint i)) eqn:CMP; auto.
   split; apply cond_for_unsigned_cmp_correct; auto. rewrite Val.negate_cmpu_bool, CMP; auto.
   apply compare_int_inv.
-  destruct (is_immed_arith (Int.neg i)).
+  destruct (is_immed_arith false (Int.neg i)).
   econstructor.
   split. apply exec_straight_one. simpl. eauto. auto.
   split. destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs x) (Vint i)) eqn:CMP; auto.

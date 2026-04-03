@@ -603,7 +603,7 @@ let expand_instruction instr =
        if (is_current_function_variadic ())
        then coqint_of_camlint (Int32.add 16l (camlint_of_coqint sz))
        else sz in
-     if Asmgen.is_immed_arith sz
+     if Asmgen.is_immed_arith true sz
      then expand_addimm IR13 IR13 sz
      else begin
        if camlint_of_coqint ofs >= 4096l then begin

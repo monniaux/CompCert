@@ -63,7 +63,8 @@ Fixpoint is_immed_arith_thumb (n: nat) (x: int) {struct n}: bool :=
        && is_immed_arith_thumb n (Int.shru x Int.one))
   end.
 
-Definition is_immed_arith_thumb_special (x: int): bool :=
+Definition is_immed_arith_thumb_special (is_addsub: bool) (x: int): bool :=
+  (is_addsub && (Int.lt x (Int.repr 4096)) && (negb (Int.lt x Int.zero))) ||
   let l1 := Int.and x (Int.repr 255) in
   let l2 := Int.shl l1 (Int.repr 8) in
   let l3 := Int.shl l2 (Int.repr 8) in
@@ -72,9 +73,9 @@ Definition is_immed_arith_thumb_special (x: int): bool :=
   let l24 := Int.or l2 l4 in
   Int.eq x l13 || Int.eq x l24 || Int.eq x (Int.or l13 l24).
 
-Definition is_immed_arith (x: int): bool :=
+Definition is_immed_arith (is_addsub: bool) (x: int): bool :=
   if thumb tt
-  then is_immed_arith_thumb 24%nat x || is_immed_arith_thumb_special x
+  then is_immed_arith_thumb 24%nat x || is_immed_arith_thumb_special is_addsub x
   else is_immed_arith_arm 16%nat x.
 
 (** Recognition of integer immediate arguments for indexed memory accesses.
@@ -140,15 +141,15 @@ Fixpoint decompose_int_thumb (N: nat) (n p: int) : list int :=
         decompose_int_thumb M (Int.and n (Int.not m)) (Int.add p Int.one)
   end.
 
-Definition decompose_int_base (n: int): list int :=
+Definition decompose_int_base (is_addsub: bool) (n: int): list int :=
   if thumb tt
-  then if is_immed_arith_thumb_special n
+  then if is_immed_arith_thumb_special is_addsub n
        then n :: nil
        else decompose_int_thumb 24%nat n Int.zero
   else decompose_int_arm 12%nat n Int.zero.
 
-Definition decompose_int (n: int) : list int :=
-  match decompose_int_base n with
+Definition decompose_int (is_addsub: bool) (n: int) : list int :=
+  match decompose_int_base is_addsub n with
   | nil => Int.zero :: nil
   | l   => l
   end.
@@ -170,8 +171,8 @@ Definition loadimm_word (r: ireg) (n: int) (k: code) :=
   else Pmovw r (Int.zero_ext 16 n) :: Pmovt r hi :: k.
 
 Definition loadimm (r: ireg) (n: int) (k: code) :=
-  let d1 := decompose_int n in
-  let d2 := decompose_int (Int.not n) in
+  let d1 := decompose_int false n in
+  let d2 := decompose_int false (Int.not n) in
   let l1 := List.length d1 in
   let l2 := List.length d2 in
   if Nat.leb l1 1%nat then
@@ -189,25 +190,25 @@ Definition addimm (r1 r2: ireg) (n: int) (k: code) :=
   if Int.ltu (Int.repr (-256)) n then
     Psub r1 r2 (SOimm (Int.neg n)) :: k
   else
-   (let d1 := decompose_int n in
-    let d2 := decompose_int (Int.neg n) in
+   (let d1 := decompose_int true n in
+    let d2 := decompose_int true (Int.neg n) in
     if Nat.leb (List.length d1) (List.length d2)
     then iterate_op (Padd r1 r2) (Padd r1 r1) d1 k
     else iterate_op (Psub r1 r2) (Psub r1 r1) d2 k).
 
 Definition rsubimm (r1 r2: ireg) (n: int) (k: code) :=
-  iterate_op (Prsb r1 r2) (Padd r1 r1) (decompose_int n) k.
+  iterate_op (Prsb r1 r2) (Padd r1 r1) (decompose_int false n) k.
 
 Definition andimm (r1 r2: ireg) (n: int) (k: code) :=
-  if is_immed_arith n
+  if is_immed_arith false n
   then Pand r1 r2 (SOimm n) :: k
-  else iterate_op (Pbic r1 r2) (Pbic r1 r1) (decompose_int (Int.not n)) k.
+  else iterate_op (Pbic r1 r2) (Pbic r1 r1) (decompose_int false (Int.not n)) k.
 
 Definition orimm  (r1 r2: ireg) (n: int) (k: code) :=
-  iterate_op (Porr r1 r2) (Porr r1 r1) (decompose_int n) k.
+  iterate_op (Porr r1 r2) (Porr r1 r1) (decompose_int false n) k.
 
 Definition xorimm  (r1 r2: ireg) (n: int) (k: code) :=
-  iterate_op (Peor r1 r2) (Peor r1 r1) (decompose_int n) k.
+  iterate_op (Peor r1 r2) (Peor r1 r1) (decompose_int false n) k.
 
 (** Translation of a shift immediate operation (type [Op.shift]) *)
 
@@ -241,17 +242,17 @@ Definition transl_cond
       OK (Pcmp r1 (transl_shift s r2) :: k)
   | Ccompimm c n, a1 :: nil =>
       do r1 <- ireg_of a1;
-      OK (if is_immed_arith n then
+      OK (if is_immed_arith false n then
             Pcmp r1 (SOimm n) :: k
-          else if is_immed_arith (Int.neg n) then
+          else if is_immed_arith false (Int.neg n) then
             Pcmn r1 (SOimm (Int.neg n)) :: k
           else
             loadimm IR14 n (Pcmp r1 (SOreg IR14) :: k))
   | Ccompuimm c n, a1 :: nil =>
       do r1 <- ireg_of a1;
-      OK (if is_immed_arith n then
+      OK (if is_immed_arith false n then
             Pcmp r1 (SOimm n) :: k
-          else if is_immed_arith (Int.neg n) then
+          else if is_immed_arith false (Int.neg n) then
             Pcmn r1 (SOimm (Int.neg n)) :: k
           else
             loadimm IR14 n (Pcmp r1 (SOreg IR14) :: k))
